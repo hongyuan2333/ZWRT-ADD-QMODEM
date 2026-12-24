@@ -1,0 +1,185 @@
+name: Build G7615 with QMODEM
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [next]
+    paths:
+      - .github/workflows/build-g7615-qmodem.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: g7615-qmodem-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  QMODEM_REV: cf4185da37e4b4c55d91508b359baaccb0ed8a86
+  TZ: Asia/Shanghai
+
+jobs:
+  firmware:
+    name: G7615 V1 / QMODEM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out firmware source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Prepare build host
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3 python3-setuptools \
+            python3-pyelftools python3-ply python3-docutils rsync swig unzip \
+            zlib1g-dev file wget curl ca-certificates patch perl cpio xz-utils \
+            zstd bzip2 tar time device-tree-compiler libelf-dev cmake ninja-build \
+            pkgconf libgmp-dev libmpfr-dev libmpc-dev libtool autoconf automake \
+            autopoint texinfo help2man libglib2.0-dev libgnutls28-dev gperf \
+            ecj fastjar asciidoc xmlto re2c squashfs-tools
+          df -h .
+
+      - name: Add pinned QMODEM feed
+        run: |
+          set -euo pipefail
+          mkdir -p build-info
+          git rev-parse HEAD > build-info/firmware-source.txt
+          printf '\nsrc-git qmodem https://github.com/FUjr/QModem.git^%s\n' "$QMODEM_REV" >> feeds.conf.default
+          ./scripts/feeds update -a 2>&1 | tee build-info/feeds-update.log
+          test "$(git -C feeds/qmodem rev-parse HEAD)" = "$QMODEM_REV"
+          ./scripts/feeds install -a 2>&1 | tee build-info/feeds-install.log
+          cp feeds.conf.default build-info/feeds.conf.default
+          for feed in feeds/*/.git; do
+            directory="${feed%/.git}"
+            printf '%s %s\n' "$directory" "$(git -C "$directory" rev-parse HEAD)"
+          done > build-info/feed-revisions.txt
+
+      - name: Configure G7615 V1 and QMODEM
+        run: |
+          set -euo pipefail
+          cat > .config <<'CONFIG'
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615=y
+          CONFIG_TARGET_ROOTFS_SQUASHFS=y
+          CONFIG_TARGET_ROOTFS_INITRAMFS=y
+          CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE=y
+          CONFIG_PACKAGE_luci=y
+          CONFIG_LUCI_LANG_zh_Hans=y
+          CONFIG_PACKAGE_luci-app-qmodem-next=y
+          CONFIG_PACKAGE_qmodem=y
+          CONFIG_PACKAGE_qmodem_INCLUDE_generic-qmi-wwan=y
+          # CONFIG_PACKAGE_qmodem_INCLUDE_vendor-qmi-wwan is not set
+          # CONFIG_PACKAGE_qmodem_INCLUDE_nss-qmi-wwan is not set
+          # CONFIG_PACKAGE_qmodem_INCLUDE_ADD_PCI_SUPPORT is not set
+          CONFIG_PACKAGE_qmodem_USE_TOM_CUSTOMIZED_QUECTEL_CM=y
+          CONFIG_PACKAGE_kmod-usb-net-qmi-wwan=y
+          CONFIG_PACKAGE_kmod-usb-net-cdc-mbim=y
+          CONFIG_PACKAGE_kmod-usb-net-cdc-ncm=y
+          CONFIG_PACKAGE_kmod-usb-net-cdc-ether=y
+          CONFIG_PACKAGE_kmod-usb-net-rndis=y
+          CONFIG_PACKAGE_kmod-usb-serial-option=y
+          CONFIG_PACKAGE_kmod-usb-acm=y
+          CONFIG_PACKAGE_uqmi=y
+          CONFIG_PACKAGE_umbim=y
+          CONFIG_PACKAGE_luci-proto-qmi=y
+          CONFIG_PACKAGE_luci-proto-mbim=y
+          CONFIG
+          make defconfig 2>&1 | tee build-info/defconfig.log
+          for symbol in \
+            TARGET_zte_zx279133_DEVICE_zte_g7615 \
+            TARGET_ROOTFS_INITRAMFS_SEPARATE PACKAGE_luci-app-qmodem-next \
+            PACKAGE_qmodem PACKAGE_modem_scan PACKAGE_ubus-at-daemon \
+            PACKAGE_kmod-usb-net-qmi-wwan PACKAGE_kmod-usb-net-cdc-mbim \
+            PACKAGE_kmod-usb-serial-option PACKAGE_kmod-zte-npu \
+            PACKAGE_kmod-zte-npu-pon PACKAGE_kmod-mt7915e; do
+            grep -qx "CONFIG_${symbol}=y" .config || {
+              echo "::error::Required configuration was not enabled: ${symbol}"
+              exit 1
+            }
+          done
+          if grep -Eq '^CONFIG_PACKAGE_(luci-app-qmodem|kmod-qmi_wwan_[qfs])=y$' .config; then
+            echo '::error::Conflicting legacy UI or vendor QMI driver selected'
+            exit 1
+          fi
+          cp .config build-info/config.buildinfo
+          ./scripts/diffconfig.sh > build-info/config.seed
+
+      - name: Download sources
+        run: |
+          set -euo pipefail
+          make download -j8 2>&1 | tee build-info/download.log
+
+      - name: Compile firmware
+        run: |
+          set -euo pipefail
+          make -j"$(nproc)" 2>&1 | tee build-info/build.log || \
+            make -j1 V=s 2>&1 | tee build-info/build-retry.log
+
+      - name: Verify firmware and package manifest
+        run: |
+          set -euo pipefail
+          target=bin/targets/zte/zx279133
+          manifest=("$target"/*-zte_g7615.manifest)
+          sysupgrade=("$target"/*-zte_g7615-squashfs-sysupgrade.bin)
+          initramfs=("$target"/*-zte_g7615-initramfs.itb)
+          test -s "${manifest[0]}"
+          test -s "${sysupgrade[0]}"
+          test -s "${initramfs[0]}"
+          for package in qmodem luci-app-qmodem-next modem_scan ubus-at-daemon \
+            kmod-usb-net-qmi-wwan kmod-usb-net-cdc-mbim kmod-usb-serial-option; do
+            grep -q "^${package} - " "${manifest[0]}" || {
+              echo "::error::Missing firmware package: ${package}"
+              exit 1
+            }
+          done
+          mkdir -p firmware
+          cp "${sysupgrade[0]}" "${initramfs[0]}" "${manifest[0]}" firmware/
+          cp build-info/config.buildinfo build-info/firmware-source.txt \
+            build-info/feed-revisions.txt firmware/
+          cat > firmware/README.txt <<'NOTICE'
+          Model: ZTE ZXHN G7615 V1 (ZX279132, zte_g7615).
+          QMODEM: modern LuCI UI, USB QMI/MBIM/NCM/ECM/RNDIS drivers.
+          Not for G7615A, G7615V2 or G7615AV5.
+          The sysupgrade image uses the upstream Syzygy prod-single-104 layout.
+          It requires a compatible Syzygy U-Boot and partition layout.
+          Stock ZTE U-Boot: test the initramfs image in RAM first; do not flash
+          sysupgrade directly. Preserve the device's factory calibration backup.
+          A successful build does not verify modem support on physical hardware.
+          NOTICE
+          (cd firmware && sha256sum *.bin *.itb > sha256sums)
+          {
+            echo '### G7615 V1 with QMODEM'
+            echo 'Firmware and checksums are in the firmware artifact.'
+            echo 'Sysupgrade requires the upstream Syzygy prod-single-104 layout.'
+            echo 'Hardware validation is still required.'
+            echo '```'
+            cat firmware/sha256sums
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: g7615-v1-qmodem-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build logs and configuration
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: g7615-v1-qmodem-logs-${{ github.run_number }}
+          path: build-info/
+          if-no-files-found: warn
+          retention-days: 7
