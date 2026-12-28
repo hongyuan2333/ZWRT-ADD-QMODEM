@@ -1,0 +1,203 @@
+name: Build G7615 USB NPU experiment
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/build-g7615-usb-npu-test.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: g7615-usb-npu-experiment-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  QMODEM_REV: cf4185da37e4b4c55d91508b359baaccb0ed8a86
+  TZ: Asia/Shanghai
+
+jobs:
+  firmware:
+    name: G7615 V1 / USB NPU lab image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out firmware source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 52093651cdc26dd7c107d963ce8c2e32488f8160
+
+      - name: Prepare build host
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3 python3-setuptools \
+            python3-pyelftools python3-ply python3-docutils rsync swig unzip \
+            zlib1g-dev file wget curl ca-certificates patch perl cpio xz-utils \
+            zstd bzip2 tar time device-tree-compiler libelf-dev cmake ninja-build \
+            pkgconf libgmp-dev libmpfr-dev libmpc-dev libtool autoconf automake \
+            autopoint texinfo help2man libglib2.0-dev libgnutls28-dev gperf \
+            ecj fastjar asciidoc xmlto re2c squashfs-tools
+          df -h .
+
+      - name: Apply opt-in USB NPU experiment to pinned running source
+        run: |
+          set -euo pipefail
+          mkdir -p build-info
+          python3 - <<'PY'
+          import base64, gzip, hashlib
+          from pathlib import Path
+          raw = gzip.decompress(base64.b64decode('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'))
+          assert hashlib.sha256(raw).hexdigest() == '1219d52d6e9d2e133be2dbde05ea805651acf0f419617db6ee866f93ae36eeb1'
+          Path('target/linux/zte/patches-7.3/743-net-g7615-usb-npu-experiment.patch').write_bytes(raw)
+          raw = gzip.decompress(base64.b64decode('H4sIAAAAAAACCo1TwW7aQBA9468YOCAb4zhAkzSKkGilVqpU5dJWPaSRtV6PYRWza+2sQ6DJv3fWBkSiHLqywZ5983bmzXOSJCDSWsgHscR059o7kcZiSlamG6Gz2lhHZzKI4xjy/4MuFpBMrybja4j932wGi0UAPYuusRpKURHeBPASQBCnI/i5QsCnGq1ao3aigge0GiuohVuBxbVQmkBpIFO6jbAIjXaqAuUIKmPqnCsKYhhBbU2OQI2UiAWdwS0+ogVR8K9ThPDrx2f4/ekW1mix2kKOUjQcNrVLmH0jCAjdmadKg5iccEpCbkwFy6vLyUXWUJ7pusksimIbPhpVREH8N4h7ciUs11ndzT5+uB9DpTTeTS8u7294r80X0qlHhHnX+Ri4IFUqLA4RD/z67fsXGJW1j5kadbiTfFKVeRHCQUpbSjtZ0gLzZpnunqZX15PZLOGyBmMm4AV+cdIYSO3QlCE/R9EYBnYQ8RkMUiWE/bKOPP71NOLeZqUqhLBcoqPQN3Gk8S9Mw3kR+IZbGnKWrz1wALQW8jzrOp1PYBDBcOihvqQ30Lwy8gGL+Tmj2kp6R4GcbdpaukI5Sa7rQ96pRbJ2JHzOwQCZQ3Lz8z/6QHmi8YH0he9SVoYw5FZ8ZC/B/vjh8DgZ3mR0AKcu8PP3JvceoKb2XscibLcUZQWJKGB1kgNpvwt61j4ZmfHrfmbTMGqjhWNPIWWtdOFpQae5b1CdrNCt8B3m5+d3/RpF+y/uVU8rQS0ubygTWrKGxnrbhdJoctA6e6RKLdYYBf8AATaC5SwEAAA='))
+          assert hashlib.sha256(raw).hexdigest() == '79fe1d82febf838f20d5230ed9b7c7b3b98794adb1c4b28f54a911ffac5d921e'
+          Path('build-info/zte-core-usb-experiment.patch').write_bytes(raw)
+          PY
+          patch -p1 -F0 --no-backup-if-mismatch < build-info/zte-core-usb-experiment.patch
+          mkdir -p files/etc/modules.d
+          printf '%s\n' 'npu vlan_offload=1 usb_g7615_experimental=1' > files/etc/modules.d/30-zte-npu
+          cp target/linux/zte/patches-7.3/743-net-g7615-usb-npu-experiment.patch build-info/
+
+      - name: Add pinned QMODEM feed
+        run: |
+          set -euo pipefail
+          mkdir -p build-info
+          git rev-parse HEAD > build-info/firmware-source.txt
+          printf '\nsrc-git qmodem https://github.com/FUjr/QModem.git^%s\n' "$QMODEM_REV" >> feeds.conf.default
+          ./scripts/feeds update -a 2>&1 | tee build-info/feeds-update.log
+          test "$(git -C feeds/qmodem rev-parse HEAD)" = "$QMODEM_REV"
+          ./scripts/feeds install -a 2>&1 | tee build-info/feeds-install.log
+          cp feeds.conf.default build-info/feeds.conf.default
+          for feed in feeds/*/.git; do
+            directory="${feed%/.git}"
+            printf '%s %s\n' "$directory" "$(git -C "$directory" rev-parse HEAD)"
+          done > build-info/feed-revisions.txt
+
+      - name: Configure G7615 V1 and QMODEM
+        run: |
+          set -euo pipefail
+          cat > .config <<'CONFIG'
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615=y
+          CONFIG_TARGET_ROOTFS_SQUASHFS=y
+          CONFIG_TARGET_ROOTFS_INITRAMFS=y
+          CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE=y
+          CONFIG_PACKAGE_luci=y
+          CONFIG_LUCI_LANG_zh_Hans=y
+          CONFIG_PACKAGE_luci-app-qmodem-next=y
+          CONFIG_PACKAGE_qmodem=y
+          CONFIG_PACKAGE_qmodem_INCLUDE_generic-qmi-wwan=y
+          # CONFIG_PACKAGE_qmodem_INCLUDE_vendor-qmi-wwan is not set
+          # CONFIG_PACKAGE_qmodem_INCLUDE_nss-qmi-wwan is not set
+          # CONFIG_PACKAGE_qmodem_INCLUDE_ADD_PCI_SUPPORT is not set
+          CONFIG_PACKAGE_qmodem_USE_TOM_CUSTOMIZED_QUECTEL_CM=y
+          CONFIG_PACKAGE_kmod-usb-net-qmi-wwan=y
+          CONFIG_PACKAGE_kmod-usb-net-cdc-mbim=y
+          CONFIG_PACKAGE_kmod-usb-net-cdc-ncm=y
+          CONFIG_PACKAGE_kmod-usb-net-cdc-ether=y
+          CONFIG_PACKAGE_kmod-usb-net-rndis=y
+          CONFIG_PACKAGE_kmod-usb-serial-option=y
+          CONFIG_PACKAGE_kmod-usb-acm=y
+          CONFIG_PACKAGE_uqmi=y
+          CONFIG_PACKAGE_umbim=y
+          CONFIG_PACKAGE_luci-proto-qmi=y
+          CONFIG_PACKAGE_luci-proto-mbim=y
+          CONFIG
+          make defconfig 2>&1 | tee build-info/defconfig.log
+          for symbol in \
+            TARGET_zte_zx279133_DEVICE_zte_g7615 \
+            TARGET_ROOTFS_INITRAMFS_SEPARATE PACKAGE_luci-app-qmodem-next \
+            PACKAGE_qmodem PACKAGE_modem_scan PACKAGE_ubus-at-daemon \
+            PACKAGE_kmod-usb-net-qmi-wwan PACKAGE_kmod-usb-net-cdc-mbim \
+            PACKAGE_kmod-usb-serial-option PACKAGE_kmod-zte-npu \
+            PACKAGE_kmod-zte-npu-pon PACKAGE_kmod-mt7915e; do
+            grep -qx "CONFIG_${symbol}=y" .config || {
+              echo "::error::Required configuration was not enabled: ${symbol}"
+              exit 1
+            }
+          done
+          if grep -Eq '^CONFIG_PACKAGE_(luci-app-qmodem|kmod-qmi_wwan_[qfs])=y$' .config; then
+            echo '::error::Conflicting legacy UI or vendor QMI driver selected'
+            exit 1
+          fi
+          cp .config build-info/config.buildinfo
+          ./scripts/diffconfig.sh > build-info/config.seed
+
+      - name: Download sources
+        run: |
+          set -euo pipefail
+          make download -j8 2>&1 | tee build-info/download.log
+
+      - name: Compile firmware
+        run: |
+          set -euo pipefail
+          make -j"$(nproc)" 2>&1 | tee build-info/build.log || \
+            make -j1 V=s 2>&1 | tee build-info/build-retry.log
+
+      - name: Package RAM test image only
+        run: |
+          set -euo pipefail
+          target=bin/targets/zte/zx279133
+          manifest=("$target"/*-zte_g7615.manifest)
+          initramfs=("$target"/*-zte_g7615-initramfs.itb)
+          test -s "${manifest[0]}"
+          test -s "${initramfs[0]}"
+          for package in qmodem luci-app-qmodem-next kmod-zte-npu \
+            kmod-usb-net-cdc-ncm kmod-usb-net-cdc-ether; do
+            grep -q "^${package} - " "${manifest[0]}"
+          done
+          mkdir -p firmware
+          cp "${initramfs[0]}" "${manifest[0]}" firmware/
+          cp build-info/config.buildinfo build-info/firmware-source.txt \
+            build-info/feed-revisions.txt build-info/*experiment.patch firmware/
+          cat > firmware/README.txt <<'NOTICE'
+          EXPERIMENTAL: G7615 V1 ZX279132 USB NPU path.
+          Pinned source: 52093651cdc26dd7c107d963ce8c2e32488f8160.
+          RAM boot test image only. No sysupgrade image is published.
+          Not hardware validated. Do not write this ITB to flash.
+          PHY 84b9:5041 vendor registers are preserved. Only standard BMCR
+          loopback is attempted. A 60-byte internal probe must return intact
+          through SMAC0/D-22/IDM before USB traffic interception starts.
+          A failed probe disables the experiment until reboot.
+          The probe does not prove NAT, IPv6, stability, throughput or CPU gain.
+          USB transport and the xHCI driver still require CPU processing.
+          Check dmesg and /sys/kernel/debug/zx279133-usb after RAM boot.
+          Then validate both traffic directions, hardware flow counters,
+          IPv4/IPv6, reconnect, and LAN/Wi-Fi reachability before considering
+          any persistent installation. Power cycling leaves the existing
+          installed firmware intact when this image is booted only in RAM.
+          NOTICE
+          (cd firmware && sha256sum *.itb > sha256sums)
+          {
+            echo '### G7615 USB NPU experiment: RAM image only'
+            echo 'Compile success is not hardware validation. Read README.txt.'
+            echo 'Existing firmware must be preserved for recovery.'
+            cat firmware/sha256sums
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload experimental RAM image
+        uses: actions/upload-artifact@v4
+        with:
+          name: g7615-usb-npu-EXPERIMENT-RAM-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build logs and configuration
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: g7615-usb-npu-experiment-logs-${{ github.run_number }}
+          path: build-info/
+          if-no-files-found: warn
+          retention-days: 7
