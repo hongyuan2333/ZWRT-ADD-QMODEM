@@ -1,0 +1,21 @@
+From: hongyuan2333 <hongyuan2333@users.noreply.github.com>
+Subject: [PATCH] net: zte: allow experimental USB WAN NPU offload on ZX279132 (G7615 V1)
+
+Hardware MDIO probing on ZTE G7615 V1 (ZX279132) confirmed internal GE PHY 10
+(0x0a) is physically present (ID 0x84b9:0x5041, BMCR 0x1040, BMSR 0x7949) and
+unused in the device tree. Drop the unconditional eth->is_zx279132 guard in
+zx279133_usb_smac0_available() while preserving multi_port_mode,
+primary_hw_port, DT port@0, and netdev occupancy checks.
+
+--- a/drivers/net/ethernet/zte/zx279133-usb.c
++++ b/drivers/net/ethernet/zte/zx279133-usb.c
+@@ -134,8 +134,7 @@
+ bool zx279133_usb_smac0_available(const struct zx279133_eth *eth)
+ {
+ 	unsigned int port;
+ 
+-	if (!eth || !eth->multi_port_mode || eth->is_zx279132 ||
+-	    eth->primary_hw_port == 1U)
++	if (!eth || !eth->multi_port_mode || eth->primary_hw_port == 1U)
+ 		return false;
+ 	if (zx279133_usb_dt_uses_smac0(eth))
