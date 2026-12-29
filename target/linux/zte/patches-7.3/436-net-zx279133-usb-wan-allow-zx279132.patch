@@ -4,13 +4,12 @@ Subject: [PATCH] net: zte: allow experimental USB WAN NPU offload on ZX279132 (G
 Hardware MDIO probing on ZTE G7615 V1 (ZX279132) confirmed internal GE PHY 10
 (0x0a) is physically present (ID 0x84b9:0x5041, BMCR 0x1040, BMSR 0x7949) and
 unused in the device tree. Drop the unconditional eth->is_zx279132 guard in
-zx279133_usb_smac0_available() while preserving multi_port_mode,
-primary_hw_port, DT port@0, and netdev occupancy checks.
+zx279133_usb_smac0_available() and accept the ZX279132 PHY ID2 (0x5041)
+alongside ZX279133 (0x5032), while preserving all other safety checks.
 
 --- a/drivers/net/ethernet/zte/zx279133-usb.c
 +++ b/drivers/net/ethernet/zte/zx279133-usb.c
-@@ -134,8 +134,7 @@
- bool zx279133_usb_smac0_available(const struct zx279133_eth *eth)
+@@ -134,8 +134,7 @@ bool zx279133_usb_smac0_available(const struct zx279133_eth *eth)
  {
  	unsigned int port;
  
@@ -19,3 +18,16 @@ primary_hw_port, DT port@0, and netdev occupancy checks.
 +	if (!eth || !eth->multi_port_mode || eth->primary_hw_port == 1U)
  		return false;
  	if (zx279133_usb_dt_uses_smac0(eth))
+ 		return false;
+@@ -203,8 +202,9 @@ int zx279133_usb_smac0_loopback_enable_locked(struct zx279133_eth *eth)
+ 		return -ENODEV;
+ 	if (mdiobus_read(bus, ZX279133_USB_LOOP_PHY_ADDR, MII_PHYSID1) !=
+ 		    ZX279133_ZXIC_PHY_ID1 ||
+-	    mdiobus_read(bus, ZX279133_USB_LOOP_PHY_ADDR, MII_PHYSID2) !=
+-		    ZX279133_ZXIC_PHY_ID2) {
++	    (mdiobus_read(bus, ZX279133_USB_LOOP_PHY_ADDR, MII_PHYSID2) !=
++		    ZX279133_ZXIC_PHY_ID2 &&
++	     mdiobus_read(bus, ZX279133_USB_LOOP_PHY_ADDR, MII_PHYSID2) != 0x5041)) {
+ 		ret = -ENODEV;
+ 		goto put_bus;
+ 	} 
