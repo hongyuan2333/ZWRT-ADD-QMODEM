@@ -107,6 +107,10 @@ jobs:
           CONFIG_PACKAGE_luci-app-zte-oc=y
           CONFIG_PACKAGE_zte-ops=y
           CONFIG_PACKAGE_luci-app-zte-ops=y
+          # ZWRT 底层核心组件（显式启用）
+          CONFIG_PACKAGE_zte-core=y
+          CONFIG_PACKAGE_zx-sec-ctl=y
+          CONFIG_PACKAGE_zte-wlan-caldata=y
 
           # ZWRT 通用功能插件
           CONFIG_PACKAGE_zte-audit=y
