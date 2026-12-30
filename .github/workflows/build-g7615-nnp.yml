@@ -77,8 +77,8 @@ jobs:
           cat > .config <<'CONFIG'
           # 目标机型：ZTE ZXHN G7615 V1 (ZX279132) — 上游 fxfall/ZWRT nnp 分支
           CONFIG_TARGET_zte=y
-          CONFIG_TARGET_zte_zx279133=y
-          CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615=y
+          CONFIG_TARGET_zte_zx279132=y
+          CONFIG_TARGET_zte_zx279132_DEVICE_zte_g7615=y
           CONFIG_TARGET_ROOTFS_SQUASHFS=y
           CONFIG_TARGET_ROOTFS_INITRAMFS=y
           CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE=y
@@ -173,7 +173,7 @@ jobs:
           make defconfig 2>&1 | tee build-info/defconfig.log
 
           for symbol in \
-            TARGET_zte_zx279133_DEVICE_zte_g7615 \
+            TARGET_zte_zx279132_DEVICE_zte_g7615 \
             TARGET_ROOTFS_INITRAMFS_SEPARATE \
             PACKAGE_kmod-nnp PACKAGE_kmod-zte-npu-usb \
             PACKAGE_luci-app-qmodem-next PACKAGE_qmodem \
@@ -210,7 +210,7 @@ jobs:
       - name: Verify firmware and package manifest
         run: |
           set -euo pipefail
-          target=bin/targets/zte/zx279133
+          target=bin/targets/zte/zx279132
           manifest=("$target"/*-zte_g7615.manifest)
           sysupgrade=("$target"/*-zte_g7615-squashfs-sysupgrade.bin)
           initramfs=("$target"/*-zte_g7615-initramfs.itb)
