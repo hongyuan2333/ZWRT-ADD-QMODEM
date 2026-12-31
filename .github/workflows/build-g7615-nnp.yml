@@ -22,6 +22,8 @@ concurrency:
 
 env:
   TZ: Asia/Shanghai
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 5G
 
 jobs:
   firmware:
@@ -32,11 +34,11 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Check out upstream fxfall/ZWRT (nnp branch)
+      - name: Check out upstream fxfall/ZWRT (master branch)
         uses: actions/checkout@v4
         with:
           repository: fxfall/ZWRT
-          ref: nnp
+          ref: master
           persist-credentials: false
 
       - name: Prepare build host
@@ -45,7 +47,7 @@ jobs:
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            build-essential ccache clang flex bison g++ gawk gcc-multilib g++-multilib \
             gettext git libncurses-dev libssl-dev python3 python3-setuptools \
             python3-pyelftools python3-ply python3-docutils rsync swig unzip \
             zlib1g-dev file wget curl ca-certificates patch perl cpio xz-utils \
@@ -69,13 +71,33 @@ jobs:
             printf '%s %s\n' "$directory" "$(git -C "$directory" rev-parse HEAD)"
           done > build-info/feed-revisions.txt
 
+      - name: Restore dl/ cache
+        uses: actions/cache@v4
+        with:
+          path: dl
+          key: zwrt-dl-g7615-${{ hashFiles('feeds.conf.default') }}-${{ github.run_id }}
+          restore-keys: |
+            zwrt-dl-g7615-${{ hashFiles('feeds.conf.default') }}-
+            zwrt-dl-g7615-
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: zwrt-ccache-g7615-${{ inputs.include_heavy_apps || 'true' }}-${{ github.run_id }}
+          restore-keys: |
+            zwrt-ccache-g7615-${{ inputs.include_heavy_apps || 'true' }}-
+            zwrt-ccache-g7615-
+
       - name: Configure G7615 V1 (NNP + zte-npu-usb + QMODEM + Plugins)
         env:
           HEAVY: ${{ inputs.include_heavy_apps || 'true' }}
         run: |
           set -euo pipefail
+          mkdir -p "$CCACHE_DIR"
+          ccache -M "$CCACHE_MAXSIZE" -z
           cat > .config <<'CONFIG'
-          # 目标机型：ZTE ZXHN G7615 V1 (ZX279132) — 上游 fxfall/ZWRT nnp 分支
+          # 目标机型：ZTE ZXHN G7615 V1 (ZX279132) — 上游 fxfall/ZWRT master (原 nnp)
           CONFIG_TARGET_zte=y
           CONFIG_TARGET_zte_zx279132=y
           CONFIG_TARGET_zte_zx279132_DEVICE_zte_g7615=y
@@ -83,13 +105,17 @@ jobs:
           CONFIG_TARGET_ROOTFS_INITRAMFS=y
           CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE=y
 
+          # 启用 ccache 加速后续重编
+          CONFIG_DEVEL=y
+          CONFIG_CCACHE=y
+
           # NNP 单体驱动 + 独立 USB WAN NPU 卸载适配器
           CONFIG_PACKAGE_kmod-nnp=y
           CONFIG_PACKAGE_kmod-zte-npu-usb=y
           # FPGA / FTTR（ZX279132 下行 FTTR / 诊断模块）
           CONFIG_PACKAGE_kmod-zte-zx279132-fpga=y
           CONFIG_PACKAGE_kmod-g7615-fttr=y
-          
+
           # 基础系统与主题
           CONFIG_PACKAGE_firewall4=y
           CONFIG_PACKAGE_luci=y
@@ -206,6 +232,7 @@ jobs:
           set -euo pipefail
           make -j"$(nproc)" 2>&1 | tee build-info/build.log || \
             make -j1 V=s 2>&1 | tee build-info/build-retry.log
+          ccache -s 2>&1 | tee build-info/ccache-stats.txt || true
 
       - name: Verify firmware and package manifest
         run: |
@@ -233,7 +260,7 @@ jobs:
             build-info/feed-revisions.txt firmware/
           (cd firmware && sha256sum *.bin *.itb > sha256sums)
           {
-            echo '### G7615 V1 — Upstream fxfall/ZWRT (nnp) + kmod-zte-npu-usb + QMODEM'
+            echo '### G7615 V1 — Upstream fxfall/ZWRT (master / NNP) + kmod-zte-npu-usb + QMODEM'
             echo 'Sysupgrade uses upstream Syzygy prod-single-104 layout (not for G7615A/V2/AV5).'
             echo '```'
             cat firmware/sha256sums
